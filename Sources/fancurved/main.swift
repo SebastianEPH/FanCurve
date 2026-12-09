@@ -55,8 +55,30 @@ if command == "test" {
     exit(0)
 }
 
+// `fancurved set <rpm fan1> <rpm fan2> <seconds>`: hold exact speeds per fan, then restore auto.
+// Used to test acoustic beating between the two fans.
+if command == "set" {
+    let args = CommandLine.arguments.dropFirst(2).compactMap(Double.init)
+    guard args.count == fans.count + 1, let seconds = args.last else {
+        print("usage: fancurved set <rpm per fan...> <seconds>"); exit(2)
+    }
+    do {
+        for (fan, rpm) in zip(fans, args) {
+            try FanControl.setManual(fan, rpm: min(max(rpm, fan.minRPM), fan.maxRPM), smc)
+        }
+    } catch {
+        FanControl.restoreAll(fans, smc)
+        log("write failed: \(error)"); exit(1)
+    }
+    Thread.sleep(forTimeInterval: seconds - 2)
+    log("holding: " + fans.map { String(format: "fan%d=%.0f", $0.index, smc.number($0.actualKey) ?? -1) }.joined(separator: " "))
+    Thread.sleep(forTimeInterval: 2)
+    FanControl.restoreAll(fans, smc)
+    exit(0)
+}
+
 guard command == "run" else {
-    print("usage: fancurved [run|test [fraction]|restore]")
+    print("usage: fancurved [run|test [fraction]|set <rpm...> <seconds>|restore]")
     exit(2)
 }
 
