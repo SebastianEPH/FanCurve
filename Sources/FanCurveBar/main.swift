@@ -3,12 +3,21 @@
 // (fancurved); this app only reads its status file and writes the shared config.
 import AppKit
 import FanCurveCore
+import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var timer: Timer?
     private var saveError: String?
+    private let chartModel = ChartModel()
+    private lazy var chartItem: NSMenuItem = {
+        let host = NSHostingView(rootView: CurveChartView(model: chartModel))
+        host.frame.size = host.fittingSize
+        let item = NSMenuItem()
+        item.view = host
+        return item
+    }()
 
     /// Choices offered in the "Adelanto de la curva" submenu.
     private let levels: [Double] = [0, 10, 20, 30, 40, 50]
@@ -18,7 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         item.button?.imagePosition = .imageLeading
         refreshTitle()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshTitle() }
+        // .common mode so the title and the chart keep updating while the menu is open.
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refreshTitle() }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     // MARK: - Status
@@ -32,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshTitle() {
         guard let button = item.button else { return }
         let status = liveStatus
+        chartModel.status = status
+        chartModel.config = Config.load() ?? .default
         let symbol: String
         switch status?.mode {
         case .curve: symbol = "fan.fill"
@@ -82,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let saveError { info("⚠︎ \(saveError)") }
 
+        menu.addItem(.separator())
+        chartModel.status = liveStatus
+        chartModel.config = config
+        menu.addItem(chartItem)
         menu.addItem(.separator())
 
         let toggle = NSMenuItem(title: "Curva personalizada", action: #selector(toggleEnabled), keyEquivalent: "")
@@ -138,6 +156,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+// Debug: `FanCurve --render-chart out.png [dark]` draws the chart with live data to a PNG and exits.
+if let i = CommandLine.arguments.firstIndex(of: "--render-chart"), i + 1 < CommandLine.arguments.count {
+    let path = CommandLine.arguments[i + 1]
+    let dark = CommandLine.arguments.contains("dark")
+    let model = ChartModel()
+    model.status = Status.load()
+    model.config = Config.load() ?? .default
+    let view = CurveChartView(model: model)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, dark ? .dark : .light)
+    NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { MainActor.assumeIsolated {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            print("render failed"); exit(1)
+        }
+        try? data.write(to: URL(fileURLWithPath: path))
+    } }
+    exit(0)
 }
 
 let app = NSApplication.shared
