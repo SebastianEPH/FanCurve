@@ -9,11 +9,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var timer: Timer?
-    private var saveError: String?
     private let chartModel = ChartModel()
     private lazy var headerItem: NSMenuItem = {
         chartModel.onSetEnabled = { [weak self] enabled in self?.update { $0.enabled = enabled } }
         let host = NSHostingView(rootView: ToggleHeaderView(model: chartModel))
+        host.frame.size = host.fittingSize
+        let item = NSMenuItem()
+        item.view = host
+        return item
+    }()
+    private lazy var statusRowsItem: NSMenuItem = {
+        let host = NSHostingView(rootView: StatusRowsView(model: chartModel))
         host.frame.size = host.fittingSize
         let item = NSMenuItem()
         item.view = host
@@ -70,16 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             button.title = status == nil ? " --" : (off ? " OFF" : "")
         }
-        button.toolTip = status.map(modeDescription) ?? "El servicio de FanCurve no responde"
-    }
-
-    private func modeDescription(_ s: Status) -> String {
-        switch s.mode {
-        case .curve: return String(format: "Curva activa (%.0f °C → %.0f °C)", s.startCelsius, s.fullCelsius)
-        case .idle: return String(format: "Bajo %.0f °C: macOS controla (silencio)", s.startCelsius)
-        case .disabled: return "Curva desactivada: macOS controla"
-        case .error: return "Error, macOS controla: \(s.message ?? "desconocido")"
-        }
+        button.toolTip = status?.modeText ?? "El servicio de FanCurve no responde"
     }
 
     // MARK: - Menu
@@ -91,25 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(headerItem)
         menu.addItem(.separator())
 
-        if let s = liveStatus {
-            let temps = [s.cpuCelsius.map { String(format: "CPU %.0f °C", $0) },
-                         s.gpuCelsius.map { String(format: "GPU %.0f °C", $0) }].compactMap { $0 }
-            info(temps.joined(separator: "  ·  "))
-            for (i, fan) in s.fans.enumerated() {
-                var text = String(format: "Ventilador %d: %.0f RPM", i + 1, fan.actualRPM)
-                if let target = fan.targetRPM { text += String(format: "  (objetivo %.0f)", target) }
-                info(text)
-            }
-            menu.addItem(.separator())
-            info(modeDescription(s))
-        } else {
-            info("El servicio de FanCurve no responde")
-            info("macOS controla los ventiladores")
-        }
-        if let saveError { info("⚠︎ \(saveError)") }
-
-        menu.addItem(.separator())
         chartModel.status = liveStatus
+        menu.addItem(statusRowsItem)
+        menu.addItem(.separator())
         menu.addItem(chartItem)
         menu.addItem(.separator())
 
@@ -127,7 +108,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submenu.addItem(entry)
         }
         levelItem.submenu = submenu
-        levelItem.isEnabled = config.enabled
         menu.addItem(levelItem)
 
         menu.addItem(.separator())
@@ -136,20 +116,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    private func info(_ text: String) {
-        let entry = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-        entry.isEnabled = false
-        menu.addItem(entry)
-    }
-
     private func update(_ change: (inout Config) -> Void) {
         var config = Config.load() ?? .default
         change(&config)
         do {
             try config.save()
-            saveError = nil
+            chartModel.saveError = nil
         } catch {
-            saveError = "No se pudo guardar: \(error.localizedDescription)"
+            chartModel.saveError = "No se pudo guardar: \(error.localizedDescription)"
         }
         refreshTitle()
     }
@@ -170,7 +144,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-chart"), i + 1 < Comma
     model.status = Status.load()
     model.config = Config.load() ?? .default
     if CommandLine.arguments.contains("off") { model.config.enabled = false }
-    let view = VStack(spacing: 0) { ToggleHeaderView(model: model); Divider(); CurveChartView(model: model) }
+    let view = VStack(spacing: 0) {
+        ToggleHeaderView(model: model); Divider(); StatusRowsView(model: model); Divider(); CurveChartView(model: model)
+    }
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, dark ? .dark : .light)
     NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { MainActor.assumeIsolated {

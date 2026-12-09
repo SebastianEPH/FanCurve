@@ -7,6 +7,7 @@ import SwiftUI
 final class ChartModel: ObservableObject {
     @Published var status: Status?
     @Published var config: Config = .default
+    @Published var saveError: String?
     /// Called by the on/off switch; the app saves the config.
     var onSetEnabled: ((Bool) -> Void)?
 }
@@ -17,7 +18,7 @@ struct PillToggleStyle: ToggleStyle {
         Button { configuration.isOn.toggle() } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(configuration.isOn ? Color(nsColor: .systemGreen) : Color.secondary.opacity(0.35))
+                    .fill(configuration.isOn ? Color(nsColor: .systemGreen) : Color.primary.opacity(0.35))
                     .frame(width: 44, height: 24)
                 Circle()
                     .fill(.white)
@@ -29,6 +30,57 @@ struct PillToggleStyle: ToggleStyle {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(configuration.isOn ? "Desactivar FanCurve" : "Activar FanCurve")
+    }
+}
+
+extension Status {
+    /// Who controls the fans right now, in one line.
+    var modeText: String {
+        switch mode {
+        case .curve: return String(format: "Curva activa: %.0f °C → %.0f °C", startCelsius, fullCelsius)
+        case .idle: return String(format: "Bajo %.0f °C: macOS controla (silencio)", startCelsius)
+        case .disabled: return "Desactivado: macOS controla"
+        case .error: return "Error, macOS controla: \(message ?? "desconocido")"
+        }
+    }
+}
+
+/// Live readings (temperatures, fan speeds, mode). Drawn in SwiftUI instead of disabled
+/// NSMenuItems, which macOS greys out.
+struct StatusRowsView: View {
+    @ObservedObject var model: ChartModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let s = model.status {
+                HStack(alignment: .top, spacing: 18) {
+                    metric("CPU", s.cpuCelsius.map { String(format: "%.0f °C", $0) } ?? "—")
+                    metric("GPU", s.gpuCelsius.map { String(format: "%.0f °C", $0) } ?? "—")
+                    ForEach(Array(s.fans.enumerated()), id: \.offset) { i, fan in
+                        metric("Ventilador \(i + 1)", String(format: "%.0f RPM", fan.actualRPM))
+                    }
+                }
+                Text(s.modeText).font(.system(size: 11, weight: .medium))
+            } else {
+                Text("El servicio de FanCurve no responde: macOS controla los ventiladores")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            if let error = model.saveError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .medium))
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(width: 380, alignment: .leading)
+    }
+
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.system(size: 10, weight: .medium))
+            Text(value).font(.system(size: 14, weight: .semibold).monospacedDigit())
+        }
     }
 }
 
@@ -44,7 +96,7 @@ struct ToggleHeaderView: View {
                 Text(model.config.enabled ? "Tu curva controla los ventiladores"
                                           : "macOS controla los ventiladores, como de fábrica")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             Spacer()
             Toggle("Activar FanCurve", isOn: Binding(
@@ -141,14 +193,6 @@ struct CurveChartView: View {
                                 .frame(width: 9, height: 9)
                                 .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
                         }
-                        .annotation(position: t > 85 ? .leading : .trailing, alignment: .center, spacing: 6) {
-                            Text(String(format: "Ahora %.0f °C · %.0f RPM", t, fan.actualRPM))
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 4)
-                                .background(Color(nsColor: .windowBackgroundColor).opacity(0.85),
-                                            in: RoundedRectangle(cornerRadius: 3))
-                        }
                 }
 
                 // Hover crosshair.
@@ -163,13 +207,13 @@ struct CurveChartView: View {
             .chartXAxis {
                 AxisMarks(values: .stride(by: 10)) { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
-                    AxisValueLabel(anchor: .top) { if let v = value.as(Double.self) { Text("\(Int(v))°") } }
+                    AxisValueLabel(anchor: .top) { if let v = value.as(Double.self) { Text("\(Int(v))°").foregroundStyle(Color.primary) } }
                 }
             }
             .chartYAxis {
                 AxisMarks(position: .leading, values: .stride(by: 1000)) { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
-                    AxisValueLabel { if let v = value.as(Double.self) { Text(v == 0 ? "0" : "\(Int(v / 1000))k") } }
+                    AxisValueLabel { if let v = value.as(Double.self) { Text(v == 0 ? "0" : "\(Int(v / 1000))k").foregroundStyle(Color.primary) } }
                 }
             }
             .chartOverlay { proxy in
@@ -191,6 +235,22 @@ struct CurveChartView: View {
                         }
                 }
             }
+            .chartPlotStyle { plot in
+                // Live reading in the plot's top-left corner: the curves never reach it.
+                plot.overlay(alignment: .topLeading) {
+                    if let s = model.status, let t = s.controlCelsius, let fan = s.fans.first {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color(nsColor: .labelColor)).frame(width: 8, height: 8)
+                            Text(String(format: "Ahora %.0f °C · %.0f RPM", t, fan.actualRPM))
+                        }
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        // Explicit label color: inside the plot, .primary resolves to the series color.
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .padding(.leading, 8)
+                        .padding(.top, 6)
+                    }
+                }
+            }
             .padding(.top, 6)
             .frame(height: 176)
 
@@ -206,8 +266,8 @@ struct CurveChartView: View {
             legendItem(currentName, color: .fanCurve, dashed: false)
             legendItem("macOS (aprox.)", color: .stock, dashed: true)
         }
-        .font(.system(size: 10))
-        .foregroundStyle(.secondary)
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.primary)
     }
 
     private func legendItem(_ name: String, color: Color, dashed: Bool) -> some View {
@@ -231,8 +291,8 @@ struct CurveChartView: View {
                             current.fullCelsius, FanCurve.stock.fullCelsius))
             }
         }
-        .font(.system(size: 10).monospacedDigit())
-        .foregroundStyle(.secondary)
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(.primary)
     }
 
     private func rpmText(_ rpm: Double) -> String {
