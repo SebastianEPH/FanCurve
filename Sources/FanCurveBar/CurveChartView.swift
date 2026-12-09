@@ -7,6 +7,55 @@ import SwiftUI
 final class ChartModel: ObservableObject {
     @Published var status: Status?
     @Published var config: Config = .default
+    /// Called by the on/off switch; the app saves the config.
+    var onSetEnabled: ((Bool) -> Void)?
+}
+
+/// iOS-style switch drawn in SwiftUI (renders the same in the menu and in --render-chart).
+struct PillToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(configuration.isOn ? Color(nsColor: .systemGreen) : Color.secondary.opacity(0.35))
+                    .frame(width: 44, height: 24)
+                Circle()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+                    .frame(width: 20, height: 20)
+                    .padding(2)
+            }
+            .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(configuration.isOn ? "Desactivar FanCurve" : "Activar FanCurve")
+    }
+}
+
+/// Big on/off switch at the top of the menu.
+struct ToggleHeaderView: View {
+    @ObservedObject var model: ChartModel
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.config.enabled ? "FanCurve activado" : "FanCurve desactivado")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(model.config.enabled ? "Tu curva controla los ventiladores"
+                                          : "macOS controla los ventiladores, como de fábrica")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("Activar FanCurve", isOn: Binding(
+                get: { model.config.enabled },
+                set: { model.onSetEnabled?($0) }))
+                .toggleStyle(PillToggleStyle())
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(width: 380)
+    }
 }
 
 /// Validated categorical pair (blue = FanCurve, orange = macOS), with separate light/dark steps.
@@ -56,13 +105,13 @@ struct CurveChartView: View {
 
     private var currentName: String {
         let level = String(format: "FanCurve %.0f %%", model.config.aggressiveness)
-        return model.config.enabled ? level : level + " (desactivada)"
+        return model.config.enabled ? level : level + " · off"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Curva del ventilador 1").font(.system(size: 12, weight: .semibold))
+                Text("Ventilador 1").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 legend
             }
@@ -166,7 +215,7 @@ struct CurveChartView: View {
             Path { p in p.move(to: CGPoint(x: 0, y: 1)); p.addLine(to: CGPoint(x: 16, y: 1)) }
                 .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: dashed ? [4, 3] : []))
                 .frame(width: 16, height: 2)
-            Text(name)
+            Text(name).lineLimit(1).fixedSize()
         }
     }
 

@@ -11,6 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var saveError: String?
     private let chartModel = ChartModel()
+    private lazy var headerItem: NSMenuItem = {
+        chartModel.onSetEnabled = { [weak self] enabled in self?.update { $0.enabled = enabled } }
+        let host = NSHostingView(rootView: ToggleHeaderView(model: chartModel))
+        host.frame.size = host.fittingSize
+        let item = NSMenuItem()
+        item.view = host
+        return item
+    }()
     private lazy var chartItem: NSMenuItem = {
         let host = NSHostingView(rootView: CurveChartView(model: chartModel))
         host.frame.size = host.fittingSize
@@ -56,10 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ?? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "FanCurve")
         image?.isTemplate = true
         button.image = image
+        let off = !(chartModel.config.enabled)
         if let t = status?.controlCelsius {
-            button.title = String(format: " %.0f°", t)
+            button.title = String(format: " %.0f°", t) + (off ? " OFF" : "")
         } else {
-            button.title = status == nil ? " --" : ""
+            button.title = status == nil ? " --" : (off ? " OFF" : "")
         }
         button.toolTip = status.map(modeDescription) ?? "El servicio de FanCurve no responde"
     }
@@ -78,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let config = Config.load() ?? .default
+        chartModel.config = config
+        menu.addItem(headerItem)
+        menu.addItem(.separator())
 
         if let s = liveStatus {
             let temps = [s.cpuCelsius.map { String(format: "CPU %.0f °C", $0) },
@@ -98,14 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
         chartModel.status = liveStatus
-        chartModel.config = config
         menu.addItem(chartItem)
         menu.addItem(.separator())
-
-        let toggle = NSMenuItem(title: "Curva personalizada", action: #selector(toggleEnabled), keyEquivalent: "")
-        toggle.target = self
-        toggle.state = config.enabled ? .on : .off
-        menu.addItem(toggle)
 
         let levelItem = NSMenuItem(title: "Adelanto de la curva", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
@@ -148,8 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshTitle()
     }
 
-    @objc private func toggleEnabled() { update { $0.enabled.toggle() } }
-
     @objc private func setLevel(_ sender: NSMenuItem) {
         guard let level = sender.representedObject as? Double else { return }
         update { $0.aggressiveness = level }
@@ -165,7 +169,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-chart"), i + 1 < Comma
     let model = ChartModel()
     model.status = Status.load()
     model.config = Config.load() ?? .default
-    let view = CurveChartView(model: model)
+    if CommandLine.arguments.contains("off") { model.config.enabled = false }
+    let view = VStack(spacing: 0) { ToggleHeaderView(model: model); Divider(); CurveChartView(model: model) }
         .background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, dark ? .dark : .light)
     NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { MainActor.assumeIsolated {

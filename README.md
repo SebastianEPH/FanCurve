@@ -25,6 +25,10 @@ La curva de serie (aproximación de macOS) arranca a 60 °C y llega al máximo a
 
 Por debajo de 42 °C (con 3 °C de histéresis) el control vuelve a macOS, que deja los ventiladores apagados o en silencio. El nivel se cambia desde la barra de menú (0–50 %).
 
+### Activar / desactivar
+
+Arriba del menú hay un interruptor: **verde** = FanCurve controla los ventiladores; **gris** = macOS los controla como de fábrica (el servicio sigue corriendo, pero no toca nada). Con la curva desactivada, la barra muestra `OFF` junto a la temperatura.
+
 ### Gráfico en el menú
 
 El menú de la barra muestra las dos curvas del ventilador 1 en RPM: **azul continuo** = FanCurve (nivel actual) y **naranja punteado** = macOS (aproximada). Un punto marca la temperatura y los RPM reales de este momento, y se actualiza cada 2 s aunque el menú esté abierto. Al pasar el cursor por encima ves los RPM de ambas curvas a esa temperatura.
