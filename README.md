@@ -48,7 +48,7 @@ Además, los cambios de RPM están limitados (+700 / −200 RPM por ciclo) y el 
 ## Instalar / desinstalar
 
 ```bash
-./scripts/install.sh     # compila, pide tu contraseña en un cuadro de macOS e instala todo
+./scripts/install.sh     # compila, pide Touch ID (o tu contraseña si no hay huella) e instala todo
 ./scripts/uninstall.sh   # quita todo y devuelve los ventiladores a macOS
 ```
 
