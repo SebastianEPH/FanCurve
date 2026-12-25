@@ -1,6 +1,65 @@
 # FanCurve
 
-Curva de ventiladores más agresiva para Mac con Apple Silicon (M1 a M5, con ventilador). Hace que los ventiladores empiecen a girar antes y suban más rápido, para mantener la laptop más fría.
+**Control de ventiladores para Mac con Apple Silicon (M1 a M5).** Hace que los ventiladores empiecen a girar antes y suban más rápido que con macOS, para mantener el Mac más fresco. Se maneja desde la barra de menú.
+
+*Fan control for Apple Silicon Macs: a menu bar app and a background service that start the fans earlier than macOS does. The app and docs are in Spanish.*
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/menu-oscuro.png">
+    <img src="docs/menu-claro.png" width="380" alt="Menú de FanCurve: interruptor, temperaturas, RPM y gráfico que compara la curva de FanCurve con la de macOS">
+  </picture>
+</p>
+
+> [!WARNING]
+> FanCurve controla los ventiladores con permisos de administrador y claves de hardware que Apple no documenta. Solo está probado en un MacBook Pro M5 Max; en los demás modelos es experimental. Úsalo bajo tu responsabilidad.
+
+## Qué hace
+
+- Adelanta la curva de los ventiladores entre 0 y 50 %, a tu elección.
+- Muestra en vivo la temperatura de CPU y GPU y los RPM de cada ventilador.
+- Compara en un gráfico tu curva con la de macOS.
+- Se enciende y apaga con un interruptor.
+- Devuelve el control a macOS al apagarlo, al dormir el Mac o si algo falla.
+
+Más ventilador significa menos temperatura, pero también más ruido y algo más de consumo.
+
+## Instalación
+
+Necesitas un Mac con Apple Silicon y ventilador, macOS 14 o posterior y las herramientas de Xcode (`xcode-select --install`).
+
+```bash
+git clone https://github.com/SebastianEPH/FanCurve.git
+cd FanCurve
+./scripts/install.sh
+```
+
+El script compila el proyecto, pide Touch ID o tu contraseña y deja todo iniciado. FanCurve arranca solo con el Mac.
+
+Para quitarlo por completo y devolver los ventiladores a macOS:
+
+```bash
+./scripts/uninstall.sh
+```
+
+## Cómo se usa
+
+1. Haz clic en el ventilador de la barra de menú; al lado verás la temperatura actual.
+2. Usa el **interruptor** para activar o desactivar FanCurve.
+3. En **Adelanto de la curva**, elige cuánto antes deben arrancar los ventiladores. Más porcentaje: más fresco y más ruido.
+
+### Cómo leer el menú
+
+| Elemento | Qué significa |
+|---|---|
+| CPU / GPU | Temperatura promedio de cada una |
+| Ventilador 1 / 2 | Velocidad real en este momento |
+| Curva activa: 36 °C → 76 °C | Temperatura de arranque y de velocidad máxima |
+| Línea azul | Tu curva de FanCurve |
+| Línea naranja punteada | Curva de macOS (aproximada) |
+| Punto | Temperatura y RPM actuales |
+
+En la captura, con un adelanto del 40 %, los ventiladores arrancan a 36 °C en vez de 60 °C y llegan al máximo a 76 °C en vez de 100 °C.
 
 ## Macs compatibles
 
@@ -17,7 +76,7 @@ Con `Ftst`, macOS puede tardar unos segundos en ceder los ventiladores; mientras
 
 La curva de macOS usada como referencia es una aproximación hecha en el M5 Max; en otros modelos puede variar.
 
-### Si no funciona en tu Mac
+## Si no funciona en tu Mac
 
 Desactiva FanCurve en el menú (si está instalado) y ejecuta:
 
@@ -25,7 +84,7 @@ Desactiva FanCurve en el menú (si está instalado) y ejecuta:
 ./scripts/diagnose.sh
 ```
 
-Mueve los ventiladores unos segundos, los devuelve a macOS y guarda el resultado en `fancurve-diagnostico.txt`.
+Mueve los ventiladores unos segundos, los devuelve a macOS y guarda el resultado en `fancurve-diagnostico.txt`. Revísalo y adjúntalo en un [issue](https://github.com/SebastianEPH/FanCurve/issues).
 
 ## Cómo funciona
 
@@ -70,14 +129,7 @@ El control vuelve a macOS (`F0md = 0`) en todos estos casos:
 
 Además, los cambios de RPM están limitados (+700 / −200 RPM por ciclo) y el objetivo siempre queda entre el mínimo y el máximo de cada ventilador. El macOS sigue protegiendo el chip con su propio throttling.
 
-## Instalar / desinstalar
-
-```bash
-./scripts/install.sh     # compila, pide Touch ID (o tu contraseña si no hay huella) e instala todo
-./scripts/uninstall.sh   # quita todo y devuelve los ventiladores a macOS
-```
-
-Otros comandos:
+## Comandos útiles
 
 ```bash
 swift test                                                # pruebas de la curva
