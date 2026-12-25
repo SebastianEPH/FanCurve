@@ -3,6 +3,7 @@
 //   fancurved run       control loop (what the LaunchDaemon runs)
 //   fancurved test      spin the fans at a fixed speed for a few seconds, then restore auto
 //   fancurved restore   give the fans back to macOS
+//   fancurved doctor    report what this Mac supports; as root, also try to move the fans
 //
 // Safety: macOS's own control is restored on exit, on sleep, when sensors cannot be read,
 // when an SMC write fails, and whenever the temperature drops below the curve's start.
@@ -77,8 +78,13 @@ if command == "set" {
     exit(0)
 }
 
+if command == "doctor" {
+    runDoctor(smc: smc, fans: fans)
+    exit(0)
+}
+
 guard command == "run" else {
-    print("usage: fancurved [run|test [fraction]|set <rpm...> <seconds>|restore]")
+    print("usage: fancurved [run|test [fraction]|set <rpm...> <seconds>|restore|doctor]")
     exit(2)
 }
 
@@ -86,8 +92,8 @@ guard command == "run" else {
 
 final class Controller {
     let smc: SMC
-    let fans: [Fan]
-    let sensors: SensorSet
+    private(set) var fans: [Fan]
+    private(set) var sensors: SensorSet
 
     let interval: TimeInterval = 2
     let hysteresis = 3.0          // °C below the start before handing control back
@@ -100,6 +106,7 @@ final class Controller {
     private(set) var inControl = false
     private var targets: [Int: Double] = [:]
     private var failures = 0
+    private var waitingSince: Date?
     private var pausedUntil = Date.distantPast
     private var lastMode: Status.Mode?
 
@@ -136,17 +143,27 @@ final class Controller {
     func release() {
         if inControl { FanControl.restoreAll(fans, smc) }
         inControl = false
+        waitingSince = nil
         targets.removeAll()
     }
 
     func tick() {
         reloadConfig()
         let curve = config.curve
+        // Not ready yet at boot, or a Mac without fans: keep looking instead of exiting.
+        if fans.isEmpty { fans = Fan.discover(smc) }
+        if sensors.isEmpty { sensors = SensorSet.discover(smc) }
         let (cpu, gpu) = sensors.read(smc)
 
         guard let raw = [cpu, gpu].compactMap({ $0 }).max() else {
             release()
             publish(.error, cpu, gpu, nil, curve, "no temperature sensors could be read")
+            return
+        }
+        guard !fans.isEmpty else {
+            let count = Int(smc.number("FNum") ?? 0)
+            publish(.error, cpu, gpu, raw, curve,
+                    count == 0 ? "este Mac no tiene ventiladores" : "ventiladores no compatibles")
             return
         }
         // Follow rises quickly and falls slowly, so short spikes do not make the fans hunt.
@@ -172,19 +189,38 @@ final class Controller {
         }
 
         let fraction = curve.fraction(at: temp)
+        var waiting = false
+        var lastError: Error?
         do {
             for fan in fans {
+                let wasManual = smc.number(fan.modeKey) == 1
+                if !wasManual, case .waiting(let error) = FanControl.engage(fan, smc) {
+                    waiting = true
+                    lastError = error ?? lastError
+                    continue
+                }
                 let goal = fan.rpm(atFraction: fraction)
                 // Start the ramp from the current speed so the takeover is smooth.
                 let from = targets[fan.index] ?? smc.number(fan.actualKey) ?? fan.minRPM
                 let next = min(max(goal, from - rampDown), from + rampUp)
                 let target = min(max(next, fan.minRPM), fan.maxRPM)
-                if !inControl || abs(target - (targets[fan.index] ?? -1)) >= 20 || smc.number(fan.modeKey) != 1 {
-                    try FanControl.setManual(fan, rpm: target, smc)
+                if !inControl || !wasManual || abs(target - (targets[fan.index] ?? -1)) >= 20 {
+                    try FanControl.setTarget(fan, rpm: target, smc)
                 }
                 targets[fan.index] = target
             }
             inControl = true
+            if waiting {
+                let since = waitingSince ?? Date()
+                waitingSince = since
+                if Date().timeIntervalSince(since) > FanControl.engageTimeout {
+                    failures = 3   // pause before trying again
+                    throw lastError ?? SMCError(key: "manual mode", code: -1)
+                }
+                publish(.starting, cpu, gpu, temp, curve, nil)
+                return
+            }
+            waitingSince = nil
             failures = 0
             publish(.curve, cpu, gpu, temp, curve, nil)
         } catch {
@@ -220,12 +256,12 @@ final class Controller {
 }
 
 guard geteuid() == 0 else { log("fancurved run must run as root"); exit(1) }
-guard !fans.isEmpty else { log("no controllable fans found"); exit(1) }
 
 let controller = Controller(smc: smc, fans: fans)
 controller.prepareFiles()
 FanControl.restoreAll(fans, smc)   // clean state, in case a previous run crashed
-log("started: \(fans.count) fans, \(controller.sensors.cpuKeys.count) CPU + \(controller.sensors.gpuKeys.count) GPU sensors")
+let machine = Machine.current
+log("started on \(machine.model) (\(machine.chip)): \(fans.count) fans, \(controller.sensors.cpuKeys.count) CPU + \(controller.sensors.gpuKeys.count) GPU sensors")
 
 // Restore automatic control on termination.
 var signalSources: [DispatchSourceSignal] = []
@@ -234,7 +270,7 @@ for sig in [SIGTERM, SIGINT, SIGHUP] {
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
     source.setEventHandler {
         controller.release()
-        FanControl.restoreAll(fans, smc)
+        FanControl.restoreAll(controller.fans, smc)
         log("stopped (signal \(sig)), fans returned to macOS")
         exit(0)
     }
@@ -277,7 +313,7 @@ final class PowerWatcher {
 
 let powerWatcher = PowerWatcher {
     controller.release()
-    FanControl.restoreAll(fans, smc)
+    FanControl.restoreAll(controller.fans, smc)
     log("sleep: fans returned to macOS")
 }
 

@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let symbol: String
         switch status?.mode {
         case .curve: symbol = "fan.fill"
-        case .idle, .disabled: symbol = "fan"
+        case .idle, .disabled, .starting: symbol = "fan"
         case .error, .none: symbol = "exclamationmark.triangle"
         }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "FanCurve")

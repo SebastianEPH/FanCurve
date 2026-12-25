@@ -18,6 +18,12 @@ public enum FourCC {
 public struct SMCError: Error, CustomStringConvertible {
     public let key: String
     public let code: Int32
+
+    public init(key: String, code: Int32) {
+        self.key = key
+        self.code = code
+    }
+
     public var description: String { "SMC \(key): error 0x\(String(UInt32(bitPattern: code), radix: 16))" }
 }
 
@@ -26,6 +32,12 @@ public struct SMCReading {
     public let key: String
     public let type: String
     public let bytes: [UInt8]
+
+    public init(key: String, type: String, bytes: [UInt8]) {
+        self.key = key
+        self.type = type
+        self.bytes = bytes
+    }
 
     public var number: Double? {
         switch type {
@@ -54,7 +66,7 @@ public struct SMCReading {
 }
 
 /// Thin wrapper over the AppleSMC user client.
-public final class SMC {
+public final class SMC: SMCAccess {
     private var conn: io_connect_t = 0
 
     public init() throws {
@@ -70,10 +82,6 @@ public final class SMC {
         guard kr == KERN_SUCCESS else { throw SMCError(key: key, code: kr) }
         let bytes = withUnsafeBytes(of: value.bytes) { Array($0.prefix(Int(value.dataSize))) }
         return SMCReading(key: key, type: FourCC.string(value.dataType), bytes: bytes)
-    }
-
-    public func number(_ key: String) -> Double? {
-        (try? read(key))?.number
     }
 
     public func write(_ key: String, bytes: [UInt8]) throws {

@@ -1,6 +1,31 @@
 # FanCurve
 
-Curva de ventiladores más agresiva para MacBook con Apple Silicon (probada en **MacBook Pro M5 Max, Mac17,6, macOS 27.2**). Hace que los ventiladores empiecen a girar antes y suban más rápido, para mantener la laptop más fría.
+Curva de ventiladores más agresiva para Mac con Apple Silicon (M1 a M5, con ventilador). Hace que los ventiladores empiecen a girar antes y suban más rápido, para mantener la laptop más fría.
+
+## Macs compatibles
+
+El chip, los ventiladores y los sensores se detectan al arrancar; no hay que configurar nada.
+
+| Chip | Claves de modo | Sensores (CPU / GPU) | Estado |
+|---|---|---|---|
+| M5, M5 Pro, M5 Max | `F0md`, directo | `Tp*` / `Tg*` | Probado solo en M5 Max (Mac17,6) |
+| M4 y variantes | `F0Md`, con desbloqueo `Ftst` | `Tp*` y `Te*` / `Tg*` | Sin probar en un equipo real |
+| M3 y variantes | `F0Md`, con desbloqueo `Ftst` | `Tf*` y `Te*` / `Tf1*`, `Tf2*` | Sin probar en un equipo real |
+| M1, M2 y variantes | `F0Md`, directo o con `Ftst` | `Tp*` / `Tg*` | Sin probar en un equipo real |
+
+Con `Ftst`, macOS puede tardar unos segundos en ceder los ventiladores; mientras tanto el menú muestra "Tomando el control". Los MacBook Air no tienen ventilador, así que solo se ven las temperaturas. Los Mac con Intel no son compatibles.
+
+La curva de macOS usada como referencia es una aproximación hecha en el M5 Max; en otros modelos puede variar.
+
+### Si no funciona en tu Mac
+
+Desactiva FanCurve en el menú (si está instalado) y ejecuta:
+
+```bash
+./scripts/diagnose.sh
+```
+
+Mueve los ventiladores unos segundos, los devuelve a macOS y guarda el resultado en `fancurve-diagnostico.txt`.
 
 ## Cómo funciona
 
@@ -10,7 +35,7 @@ Curva de ventiladores más agresiva para MacBook con Apple Silicon (probada en *
 | `FanCurve.app` | Solo vive en la barra de menú (sin Dock): temperatura, RPM, on/off y nivel | `/Applications/` + LaunchAgent `local.fancurve.menubar` |
 | `smcprobe` | Diagnóstico de solo lectura: lista claves de ventilador y sensores | se ejecuta desde `.build/` |
 
-**Temperatura de control:** el mayor entre el promedio de los sensores de núcleos de CPU (`Tp*`) y el de GPU (`Tg*`), suavizado (sube rápido y baja lento) para que los ventiladores no oscilen.
+**Temperatura de control:** el mayor entre los promedios de los sensores de CPU (por tipo de núcleo) y de GPU, suavizado (sube rápido y baja lento) para que los ventiladores no oscilen.
 
 ### La curva
 
@@ -66,5 +91,6 @@ sudo /Library/PrivilegedHelperTools/fancurved restore     # devolver los ventila
 
 - 2 ventiladores: `F0*` (1350–5349 RPM) y `F1*` (1350–5777 RPM).
 - El modo es `F0md` / `F1md` (en minúscula; en chips anteriores era `F0Md`). 0 = automático, 1 = manual. No existe `Ftst`: el modo manual se acepta directamente.
+- Nombres de sensores de M1 a M4: proyecto [Stats](https://github.com/exelban/stats). Desbloqueo `Ftst`: [macos-smc-fan](https://github.com/agoodkind/macos-smc-fan).
 - El objetivo es `F0Tg` (float) y el valor real es `F0Ac`.
 - Configuración compartida: `/Library/Application Support/FanCurve/config.json` (root:admin, 0664). El servicio la valida y limita los valores.

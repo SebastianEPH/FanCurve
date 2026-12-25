@@ -38,6 +38,7 @@ extension Status {
     var modeText: String {
         switch mode {
         case .curve: return String(format: "Curva activa: %.0f °C → %.0f °C", startCelsius, fullCelsius)
+        case .starting: return "Tomando el control de los ventiladores…"
         case .idle: return String(format: "Bajo %.0f °C: macOS controla (silencio)", startCelsius)
         case .disabled: return "Desactivado: macOS controla"
         case .error: return "Error, macOS controla: \(message ?? "desconocido")"

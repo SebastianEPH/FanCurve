@@ -55,6 +55,7 @@ public struct Status: Codable {
 
     public enum Mode: String, Codable {
         case curve      // FanCurve is driving the fans
+        case starting   // waiting for macOS to let go of the fans (a few seconds on M3/M4)
         case idle       // below the start temperature: macOS in control (fans usually off)
         case disabled   // turned off by the user: macOS in control
         case error      // sensors or SMC writes failed: macOS in control
