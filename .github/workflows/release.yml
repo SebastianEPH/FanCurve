@@ -1,0 +1,40 @@
+name: Publicar versión
+
+# Cada cambio en main se prueba, se compila y se publica como versión nueva.
+# La app busca ahí las actualizaciones.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the version number is the commit count
+      - name: Pruebas
+        run: swift test
+      - name: Compilar y empaquetar
+        run: |
+          ./scripts/build.sh
+          ./scripts/package.sh
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(./scripts/version.sh)"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG ya existe"; exit 0; fi
+          PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then git log --format='- %s' "$PREV..HEAD" > notes.md; else git log -1 --format='- %s' > notes.md; fi
+          gh release create "$TAG" build/FanCurve.zip --target "$GITHUB_SHA" --title "FanCurve ${TAG#v}" --notes-file notes.md

@@ -36,6 +36,14 @@ cd FanCurve
 
 El script compila el proyecto, pide Touch ID o tu contraseña y deja todo iniciado. FanCurve arranca solo con el Mac.
 
+### Actualizar
+
+En el menú, haz clic en **Buscar actualizaciones**. Si hay una versión nueva, aparece **Actualizar a la versión…**: la descarga, la verifica, pide tu contraseña y reinicia FanCurve. También busca sola cada 6 horas consultando GitHub, pero nunca instala nada sin que lo pidas.
+
+Cada cambio de código se prueba y se publica automáticamente en [Releases](https://github.com/SebastianEPH/FanCurve/releases).
+
+### Desinstalar
+
 Para quitarlo por completo y devolver los ventiladores a macOS:
 
 ```bash

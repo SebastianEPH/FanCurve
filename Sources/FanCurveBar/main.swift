@@ -5,11 +5,14 @@ import AppKit
 import FanCurveCore
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
     private var timer: Timer?
     private let chartModel = ChartModel()
+    private let updater = Updater()
+    private let updateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private lazy var headerItem: NSMenuItem = {
         chartModel.onSetEnabled = { [weak self] enabled in self?.update { $0.enabled = enabled } }
         let host = NSHostingView(rootView: ToggleHeaderView(model: chartModel))
@@ -40,9 +43,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         item.button?.imagePosition = .imageLeading
+        updater.onChange = { [weak self] in self?.refreshUpdateItem() }
+        refreshUpdateItem()
+        updater.checkIfDue()
         refreshTitle()
         // .common mode so the title and the chart keep updating while the menu is open.
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refreshTitle() }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshTitle()
+                self?.updater.checkIfDue()
+            }
+        }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -111,9 +122,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(levelItem)
 
         menu.addItem(.separator())
+        menu.addItem(updateItem)
         let quit = NSMenuItem(title: "Salir de la barra (la curva sigue activa)", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
+    }
+
+    // MARK: - Updates
+
+    private func refreshUpdateItem() {
+        let installed = Updater.installedVersion
+        updateItem.target = self
+        updateItem.action = #selector(checkForUpdates)
+        updateItem.image = nil
+        switch updater.state {
+        case .idle: updateItem.title = "Buscar actualizaciones (versión \(installed))"
+        case .checking: updateItem.title = "Buscando actualizaciones…"; updateItem.action = nil
+        case .upToDate: updateItem.title = "Estás al día (versión \(installed)). Buscar de nuevo"
+        case .installing: updateItem.title = "Actualizando…"; updateItem.action = nil
+        case .failed(let message): updateItem.title = "\(message). Reintentar"
+        case .available(let release):
+            updateItem.title = "Actualizar a la versión \(release.version)"
+            updateItem.action = #selector(installUpdate)
+            updateItem.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
+        }
+    }
+
+    @objc private func checkForUpdates() { updater.check() }
+
+    @objc private func installUpdate() {
+        if case .available(let release) = updater.state { updater.install(release) }
     }
 
     private func update(_ change: (inout Config) -> Void) {
@@ -161,8 +199,28 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-chart"), i + 1 < Comma
     exit(0)
 }
 
+// Debug: `FanCurve --check-update` downloads and verifies the latest version without installing it.
+if CommandLine.arguments.contains("--check-update") {
+    Task.detached {
+        do {
+            let release = try await Updater.latest()
+            let work = FileManager.default.temporaryDirectory.appendingPathComponent("FanCurve-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: work) }
+            let folder = try await Updater.download(release, into: work)
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+            print("installed \(await Updater.installedVersion), latest \(release.version), newer: \(await release.isNewer(than: Updater.installedVersion))")
+            print("package verified: \(files.joined(separator: ", "))")
+        } catch {
+            print("failed: \(error.localizedDescription)"); exit(1)
+        }
+        exit(0)
+    }
+    dispatchMain()
+}
+
 let app = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)   // menu bar only: no Dock icon, no app switcher entry
 app.run()
